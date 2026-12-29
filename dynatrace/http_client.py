@@ -16,6 +16,7 @@ limitations under the License.
 import json
 import logging
 from typing import Dict, Optional, Any
+import ssl
 import time
 
 import requests
@@ -23,15 +24,29 @@ import urllib3
 from urllib3.util.retry import Retry
 from requests.adapters import HTTPAdapter
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-
 TOO_MANY_REQUESTS_WAIT = "wait"
 
 
 class DynatraceRetry(Retry):
     def get_backoff_time(self):
         return self.backoff_factor
+
+
+class DynatraceHttpAdapter(HTTPAdapter):
+    """HTTPAdapter that can trust additional CAs on top of the default ones."""
+
+    def __init__(self, ca_certs: Optional[str] = None, **kwargs):
+        self.ssl_context = None
+        if ca_certs:
+            # Start from the default trust store, then add the user's certificates
+            self.ssl_context = ssl.create_default_context()
+            self.ssl_context.load_verify_locations(cafile=ca_certs)
+        super().__init__(**kwargs)
+
+    def init_poolmanager(self, *args, **kwargs):
+        if self.ssl_context:
+            kwargs["ssl_context"] = self.ssl_context
+        return super().init_poolmanager(*args, **kwargs)
 
 
 class HttpClient:
@@ -50,7 +65,12 @@ class HttpClient:
         print_bodies: bool = False,
         timeout: Optional[int] = None,
         headers: Optional[Dict] = None,
+        verify_ssl: bool = True,
+        ca_certs: Optional[str] = None,
     ):
+        if ca_certs and not verify_ssl:
+            raise ValueError("ca_certs cannot be used when verify_ssl is False")
+
         while base_url.endswith("/"):
             base_url = base_url[:-1]
         self.base_url = base_url
@@ -96,10 +116,14 @@ class HttpClient:
 
         # Persistent session
         self.session = requests.Session()
-        
+        self.session.verify = verify_ssl
+        if not verify_ssl:
+            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+            self.log.warning("TLS certificate verification is disabled")
+
         # Mount the adapter once during initialization
-        self.session.mount("https://", HTTPAdapter(max_retries=self.retries))
-        self.session.mount("http://", HTTPAdapter(max_retries=self.retries))
+        self.session.mount("https://", DynatraceHttpAdapter(ca_certs=ca_certs, max_retries=self.retries))
+        self.session.mount("http://", DynatraceHttpAdapter(max_retries=self.retries))
 
         # This is for internal dynatrace usage
         self.mc_jsession_id = mc_jsession_id
@@ -133,14 +157,14 @@ class HttpClient:
             print(method, url)
             if body:
                 print(json.dumps(body, indent=2))
-        r = self.session.request(method, url, headers=request_headers, params=params, json=body, verify=False, proxies=self.proxies, data=data, cookies=cookies, files=files, timeout=self.timeout)
+        r = self.session.request(method, url, headers=request_headers, params=params, json=body, proxies=self.proxies, data=data, cookies=cookies, files=files, timeout=self.timeout)
         self.log.debug(f"Received response '{r}'")
 
         while r.status_code == 429 and self.too_many_requests_strategy == TOO_MANY_REQUESTS_WAIT:
             sleep_amount = int(r.headers.get("retry-after", 5))
             self.log.warning(f"Sleeping for {sleep_amount}s because we have received an HTTP 429")
             time.sleep(sleep_amount)
-            r = self.session.request(method, url, headers=request_headers, params=params, json=body, verify=False, proxies=self.proxies, timeout=self.timeout)
+            r = self.session.request(method, url, headers=request_headers, params=params, json=body, proxies=self.proxies, timeout=self.timeout)
 
         if r.status_code >= 400:
             raise Exception(f"Error making request to {url}: {r}. Response: {r.text}")
