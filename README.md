@@ -16,6 +16,7 @@ $ pip install dt
 TLS certificate verification is now **enabled by default** (previously it was always disabled).
 Endpoints using certificates not signed by a trusted CA will raise `SSLError`. Either pass
 `ca_certs="/path/to/ca.pem"` to trust additional CAs, or `verify_ssl=False` to disable verification.
+Python 3.9 and older are no longer supported; Python 3.10 or newer is required.
 The `REQUESTS_CA_BUNDLE` / `CURL_CA_BUNDLE` environment variables override the default trust store.
 
 ## Simple Demo
