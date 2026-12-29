@@ -11,6 +11,13 @@ It focuses on ease of use and nice type hints, perfect to explore the API and cr
 $ pip install dt
 ```
 
+## Breaking change in 2.0.0
+
+TLS certificate verification is now **enabled by default** (previously it was always disabled).
+Endpoints using certificates not signed by a trusted CA will raise `SSLError`. Either pass
+`ca_certs="/path/to/ca.pem"` to trust additional CAs, or `verify_ssl=False` to disable verification.
+The `REQUESTS_CA_BUNDLE` / `CURL_CA_BUNDLE` environment variables override the default trust store.
+
 ## Simple Demo
 
 ```python
@@ -33,6 +40,12 @@ dt = Dynatrace("environment_url", "api_token")
 
 # Create a client with a custom HTTP timeout of 10 seconds
 # dt = Dynatrace("environment_url", "api_token", timeout=10 )
+
+# Trust additional CAs (PEM file) on top of the default ones, e.g. for an endpoint with an internal certificate
+# dt = Dynatrace("environment_url", "api_token", ca_certs="/path/to/ca.pem" )
+
+# Disable TLS certificate verification (not recommended)
+# dt = Dynatrace("environment_url", "api_token", verify_ssl=False )
 
 
 # Get all hosts and some properties

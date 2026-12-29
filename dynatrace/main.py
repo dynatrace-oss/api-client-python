@@ -78,6 +78,8 @@ class Dynatrace:
         print_bodies = False,
         timeout: Optional[int] = None,
         headers: Optional[Dict] = None,
+        verify_ssl: bool = True,
+        ca_certs: Optional[str] = None,
     ):
         if not base_url:
             raise ValueError("base_url is required")
@@ -98,6 +100,8 @@ class Dynatrace:
             print_bodies,
             timeout,
             headers,
+            verify_ssl,
+            ca_certs,
         )
 
         self.activegates: ActiveGateService = ActiveGateService(self.__http_client)
